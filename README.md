@@ -9,6 +9,8 @@ search, and serves a small web UI where you can browse and search the
 postings. Re-running the scraper keeps the catalog current and tracks each
 posting's lifecycle (when it first appeared, and when it closed).
 
+![WRI Jobs Catalog web UI](docs/screenshot.png)
+
 ## What it does
 
 - **Indexes** every open posting (title, location, posted date, full description).

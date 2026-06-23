@@ -4,9 +4,6 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>WRI Jobs Catalog</title>
-  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
   <style>
     :root { --green:#1b7a4b; --ink:#1a2b2b; --muted:#5a6b6b; --line:#e2e8e6; --bg:#f6f9f8; }
     * { box-sizing: border-box; }
@@ -36,105 +33,118 @@
   </style>
 </head>
 <body>
-  <div id="root"></div>
-  <script type="text/babel">
-    const { useState, useEffect, useCallback } = React;
+  <header>
+    <h1>WRI Jobs Catalog</h1>
+    <p>Browse and search World Resources Institute job openings.</p>
+  </header>
+  <div class="wrap">
+    <div class="stats" id="stats"></div>
+    <div class="controls">
+      <input type="search" id="q" placeholder="Search titles, locations, descriptions…" />
+      <select id="status">
+        <option value="open">Open</option>
+        <option value="closed">Closed</option>
+        <option value="all">All</option>
+      </select>
+      <label><input type="checkbox" id="newToday" /> New today</label>
+    </div>
+    <div id="results"></div>
+  </div>
 
-    function useDebounced(value, ms) {
-      const [v, setV] = useState(value);
-      useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
-      return v;
-    }
+  <script>
+    const el = (tag, props = {}, children = []) => {
+      const node = document.createElement(tag);
+      for (const [k, v] of Object.entries(props)) {
+        if (k === "class") node.className = v;
+        else if (k === "text") node.textContent = v;
+        else if (v != null) node.setAttribute(k, v);
+      }
+      for (const child of [].concat(children)) {
+        if (child) node.appendChild(child);
+      }
+      return node;
+    };
 
-    function Stats({ counts }) {
+    function renderStats(counts) {
+      const stats = document.getElementById("stats");
+      stats.replaceChildren();
       const items = [
         { l: "Open", n: counts.open },
         { l: "New today", n: counts.new_today },
         { l: "Closed", n: counts.closed },
       ];
-      return (
-        <div className="stats">
-          {items.map(i => (
-            <div className="stat" key={i.l}>
-              <div className="n">{i.n ?? "–"}</div>
-              <div className="l">{i.l}</div>
-            </div>
-          ))}
-        </div>
-      );
+      for (const it of items) {
+        stats.appendChild(
+          el("div", { class: "stat" }, [
+            el("div", { class: "n", text: it.n != null ? String(it.n) : "–" }),
+            el("div", { class: "l", text: it.l }),
+          ])
+        );
+      }
     }
 
-    function Job({ job }) {
-      return (
-        <div className="job">
-          <h3><a href={job.url} target="_blank" rel="noopener">{job.title}</a></h3>
-          <div className="meta">
-            <span className={"badge " + job.status}>{job.status}</span>
-            {job.location && <span>📍 {job.location}</span>}
-            {job.pubdate && <span>🗓 {job.pubdate}</span>}
-            <span>First seen {job.first_seen}</span>
-          </div>
-          {job.description && <p className="desc">{job.description}</p>}
-        </div>
-      );
+    function renderJob(job) {
+      const meta = el("div", { class: "meta" }, [
+        el("span", { class: "badge " + job.status, text: job.status }),
+        job.location ? el("span", { text: "📍 " + job.location }) : null,
+        job.pubdate ? el("span", { text: "🗓 " + job.pubdate }) : null,
+        el("span", { text: "First seen " + job.first_seen }),
+      ]);
+      const link = el("a", {
+        href: job.url, target: "_blank", rel: "noopener", text: job.title,
+      });
+      return el("div", { class: "job" }, [
+        el("h3", {}, [link]),
+        meta,
+        job.description ? el("p", { class: "desc", text: job.description }) : null,
+      ]);
     }
 
-    function App() {
-      const [q, setQ] = useState("");
-      const [status, setStatus] = useState("open");
-      const [newToday, setNewToday] = useState(false);
-      const [counts, setCounts] = useState({});
-      const [jobs, setJobs] = useState([]);
-      const [loading, setLoading] = useState(true);
-      const dq = useDebounced(q, 250);
-
-      useEffect(() => {
-        fetch("/api/counts").then(r => r.json()).then(setCounts).catch(() => {});
-      }, []);
-
-      const load = useCallback(() => {
-        setLoading(true);
-        const params = new URLSearchParams({ q: dq, status });
-        if (newToday) params.set("new_since", new Date().toISOString().slice(0, 10));
-        fetch("/api/jobs?" + params.toString())
-          .then(r => r.json())
-          .then(d => { setJobs(d); setLoading(false); })
-          .catch(() => setLoading(false));
-      }, [dq, status, newToday]);
-
-      useEffect(() => { load(); }, [load]);
-
-      return (
-        <div className="wrap">
-          <Stats counts={counts} />
-          <div className="controls">
-            <input type="search" placeholder="Search titles, locations, descriptions…"
-                   value={q} onChange={e => setQ(e.target.value)} />
-            <select value={status} onChange={e => setStatus(e.target.value)}>
-              <option value="open">Open</option>
-              <option value="closed">Closed</option>
-              <option value="all">All</option>
-            </select>
-            <label><input type="checkbox" checked={newToday}
-                          onChange={e => setNewToday(e.target.checked)} /> New today</label>
-          </div>
-          {loading ? <div className="loading">Loading…</div>
-            : jobs.length === 0 ? <div className="empty">No matching job postings.</div>
-            : jobs.map(j => <Job job={j} key={j.slug} />)}
-        </div>
-      );
+    function renderResults(jobs) {
+      const box = document.getElementById("results");
+      box.replaceChildren();
+      if (!jobs.length) {
+        box.appendChild(el("div", { class: "empty", text: "No matching job postings." }));
+        return;
+      }
+      for (const job of jobs) box.appendChild(renderJob(job));
     }
 
-    const root = ReactDOM.createRoot(document.getElementById("root"));
-    root.render(
-      <React.Fragment>
-        <header>
-          <h1>WRI Jobs Catalog</h1>
-          <p>Browse and search World Resources Institute job openings.</p>
-        </header>
-        <App />
-      </React.Fragment>
-    );
+    async function loadCounts() {
+      try {
+        const counts = await (await fetch("/api/counts")).json();
+        renderStats(counts);
+      } catch (_) { /* leave stats empty on failure */ }
+    }
+
+    async function loadJobs() {
+      const box = document.getElementById("results");
+      box.replaceChildren(el("div", { class: "loading", text: "Loading…" }));
+      const params = new URLSearchParams({
+        q: document.getElementById("q").value,
+        status: document.getElementById("status").value,
+      });
+      if (document.getElementById("newToday").checked) {
+        params.set("new_since", new Date().toISOString().slice(0, 10));
+      }
+      try {
+        const jobs = await (await fetch("/api/jobs?" + params.toString())).json();
+        renderResults(jobs);
+      } catch (_) {
+        box.replaceChildren(el("div", { class: "empty", text: "Could not load jobs." }));
+      }
+    }
+
+    let debounce;
+    document.getElementById("q").addEventListener("input", () => {
+      clearTimeout(debounce);
+      debounce = setTimeout(loadJobs, 250);
+    });
+    document.getElementById("status").addEventListener("change", loadJobs);
+    document.getElementById("newToday").addEventListener("change", loadJobs);
+
+    loadCounts();
+    loadJobs();
   </script>
 </body>
 </html>
