@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WRI Jobs Catalog</title>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    :root { --green:#1b7a4b; --ink:#1a2b2b; --muted:#5a6b6b; --line:#e2e8e6; --bg:#f6f9f8; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; color:var(--ink); background:var(--bg); }
+    header { background:var(--green); color:#fff; padding:20px 24px; }
+    header h1 { margin:0; font-size:20px; }
+    header p { margin:4px 0 0; opacity:.85; font-size:13px; }
+    .wrap { max-width:980px; margin:0 auto; padding:20px 16px 60px; }
+    .stats { display:flex; gap:12px; margin:0 0 20px; flex-wrap:wrap; }
+    .stat { background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px 16px; flex:1; min-width:120px; }
+    .stat .n { font-size:24px; font-weight:700; color:var(--green); }
+    .stat .l { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+    .controls { display:flex; gap:10px; margin:0 0 18px; flex-wrap:wrap; }
+    .controls input[type=search] { flex:1; min-width:200px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font-size:15px; }
+    .controls select { padding:10px 12px; border:1px solid var(--line); border-radius:8px; font-size:14px; background:#fff; }
+    .controls label { display:flex; align-items:center; gap:6px; font-size:14px; color:var(--muted); }
+    .job { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; margin:0 0 12px; }
+    .job h3 { margin:0 0 6px; font-size:16px; }
+    .job h3 a { color:var(--ink); text-decoration:none; }
+    .job h3 a:hover { color:var(--green); }
+    .meta { font-size:13px; color:var(--muted); display:flex; gap:14px; flex-wrap:wrap; }
+    .badge { display:inline-block; font-size:11px; font-weight:600; padding:2px 8px; border-radius:99px; text-transform:uppercase; letter-spacing:.03em; }
+    .badge.open { background:#e3f3ea; color:var(--green); }
+    .badge.closed { background:#f1eaea; color:#9a4b4b; }
+    .desc { margin:10px 0 0; font-size:14px; color:#33403f; line-height:1.5; max-height:4.5em; overflow:hidden; }
+    .empty, .loading { text-align:center; color:var(--muted); padding:40px 0; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect, useCallback } = React;
+
+    function useDebounced(value, ms) {
+      const [v, setV] = useState(value);
+      useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
+      return v;
+    }
+
+    function Stats({ counts }) {
+      const items = [
+        { l: "Open", n: counts.open },
+        { l: "New today", n: counts.new_today },
+        { l: "Closed", n: counts.closed },
+      ];
+      return (
+        <div className="stats">
+          {items.map(i => (
+            <div className="stat" key={i.l}>
+              <div className="n">{i.n ?? "–"}</div>
+              <div className="l">{i.l}</div>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    function Job({ job }) {
+      return (
+        <div className="job">
+          <h3><a href={job.url} target="_blank" rel="noopener">{job.title}</a></h3>
+          <div className="meta">
+            <span className={"badge " + job.status}>{job.status}</span>
+            {job.location && <span>📍 {job.location}</span>}
+            {job.pubdate && <span>🗓 {job.pubdate}</span>}
+            <span>First seen {job.first_seen}</span>
+          </div>
+          {job.description && <p className="desc">{job.description}</p>}
+        </div>
+      );
+    }
+
+    function App() {
+      const [q, setQ] = useState("");
+      const [status, setStatus] = useState("open");
+      const [newToday, setNewToday] = useState(false);
+      const [counts, setCounts] = useState({});
+      const [jobs, setJobs] = useState([]);
+      const [loading, setLoading] = useState(true);
+      const dq = useDebounced(q, 250);
+
+      useEffect(() => {
+        fetch("/api/counts").then(r => r.json()).then(setCounts).catch(() => {});
+      }, []);
+
+      const load = useCallback(() => {
+        setLoading(true);
+        const params = new URLSearchParams({ q: dq, status });
+        if (newToday) params.set("new_since", new Date().toISOString().slice(0, 10));
+        fetch("/api/jobs?" + params.toString())
+          .then(r => r.json())
+          .then(d => { setJobs(d); setLoading(false); })
+          .catch(() => setLoading(false));
+      }, [dq, status, newToday]);
+
+      useEffect(() => { load(); }, [load]);
+
+      return (
+        <div className="wrap">
+          <Stats counts={counts} />
+          <div className="controls">
+            <input type="search" placeholder="Search titles, locations, descriptions…"
+                   value={q} onChange={e => setQ(e.target.value)} />
+            <select value={status} onChange={e => setStatus(e.target.value)}>
+              <option value="open">Open</option>
+              <option value="closed">Closed</option>
+              <option value="all">All</option>
+            </select>
+            <label><input type="checkbox" checked={newToday}
+                          onChange={e => setNewToday(e.target.checked)} /> New today</label>
+          </div>
+          {loading ? <div className="loading">Loading…</div>
+            : jobs.length === 0 ? <div className="empty">No matching job postings.</div>
+            : jobs.map(j => <Job job={j} key={j.slug} />)}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(
+      <React.Fragment>
+        <header>
+          <h1>WRI Jobs Catalog</h1>
+          <p>Browse and search World Resources Institute job openings.</p>
+        </header>
+        <App />
+      </React.Fragment>
+    );
+  </script>
+</body>
+</html>
