@@ -135,12 +135,20 @@ def search_jobs(
     """
     clauses: list[str] = []
     params: list[object] = []
+    has_query = bool(query.strip())
 
-    base = "SELECT j.* FROM jobs j"
-    if query.strip():
-        base += " JOIN jobs_fts f ON f.slug = j.slug"
+    if has_query:
+        # bm25() weights columns (title, location, description, slug). Title and
+        # location are weighted far above description so that boilerplate shared
+        # across every posting can't outrank a genuine title/location hit.
+        base = (
+            "SELECT j.*, bm25(jobs_fts, 10.0, 6.0, 1.0, 0.0) AS rank "
+            "FROM jobs j JOIN jobs_fts f ON f.slug = j.slug"
+        )
         clauses.append("jobs_fts MATCH ?")
         params.append(_fts_query(query))
+    else:
+        base = "SELECT j.* FROM jobs j"
 
     if status in ("open", "closed"):
         clauses.append("j.status = ?")
@@ -153,8 +161,12 @@ def search_jobs(
     sql = base
     if clauses:
         sql += " WHERE " + " AND ".join(clauses)
-    # Newest postings first; closed ones sink below open ones.
-    sql += " ORDER BY (j.status='open') DESC, j.first_seen DESC, j.title ASC;"
+    if has_query:
+        # Most relevant first (lower bm25 = better), open jobs above closed.
+        sql += " ORDER BY (j.status='open') DESC, rank ASC;"
+    else:
+        # No query: newest postings first; closed ones sink below open ones.
+        sql += " ORDER BY (j.status='open') DESC, j.first_seen DESC, j.title ASC;"
 
     with connect() as conn:
         return conn.execute(sql, params).fetchall()
@@ -187,12 +199,14 @@ def _fts_query(raw: str) -> str:
     """Turn a user query into a safe FTS5 MATCH expression.
 
     Each whitespace-separated term is quoted (so punctuation can't be read as
-    FTS syntax) and a trailing * is added for prefix matching. Terms are ANDed.
+    FTS syntax) and ANDed together. Terms are matched on their stem (the index
+    uses the porter stemmer), so 'intern' matches 'interns'/'interning' but not
+    unrelated words like 'international'. Results are then ordered by relevance.
     """
     terms = [t for t in raw.split() if t]
     quoted = []
     for t in terms:
         safe = t.replace('"', '')
         if safe:
-            quoted.append(f'"{safe}"*')
+            quoted.append(f'"{safe}"')
     return " AND ".join(quoted) if quoted else '""'
